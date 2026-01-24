@@ -35,9 +35,9 @@ def render_dockerfile(config: ResolvedConfig) -> str:
         for kernel in config.kernels:
             # Flash-attn needs special flags
             if "flash-attn" in kernel:
-                kernel_lines.append(f'RUN pip install {kernel} --no-build-isolation || echo "flash-attn install failed, continuing..."')
+                kernel_lines.append(f'RUN uv pip install {kernel} --no-build-isolation || echo "flash-attn install failed, continuing..."')
             else:
-                kernel_lines.append(f"RUN pip install {kernel}")
+                kernel_lines.append(f"RUN uv pip install {kernel}")
         kernel_install = "\n# Install GPU kernels\n" + "\n".join(kernel_lines)
 
     dockerfile = f"""\
@@ -78,7 +78,7 @@ RUN curl -sS https://bootstrap.pypa.io/get-pip.py | python{config.python_version
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # Install PyTorch with CUDA support
-RUN pip install torch=={config.pytorch_version} --index-url {config.pytorch_index_url}
+RUN uv pip install torch=={config.pytorch_version} --index-url {config.pytorch_index_url}
 {kernel_install}
 
 # Set working directory

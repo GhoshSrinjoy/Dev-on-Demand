@@ -8,3 +8,4 @@ wheels/
 
 # Virtual environments
 .venv
+srcDev_on_demand.build_venv/

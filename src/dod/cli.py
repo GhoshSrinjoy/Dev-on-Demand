@@ -43,6 +43,10 @@ def _use_progress() -> bool:
     return os.environ.get("DOD_TUI") != "1" and os.environ.get("DOD_NO_PROGRESS") != "1"
 
 
+def _is_tui_mode() -> bool:
+    return os.environ.get("DOD_TUI") == "1"
+
+
 def _run_steps(steps: list[tuple[str, Callable[[], T]]]) -> list[T]:
     if not _use_progress():
         results = []
@@ -599,6 +603,30 @@ def list_cmd() -> None:
     """List available GPU profiles."""
     profiles = list_profiles()
 
+    if _is_tui_mode():
+        # Plain text output for TUI
+        print("GPU Profiles:")
+        print("-" * 60)
+        for p in profiles:
+            kernels = []
+            if p.flash_attn:
+                kernels.append("flash-attn")
+            if p.triton:
+                kernels.append("triton")
+            if p.xformers:
+                kernels.append("xformers")
+            if p.mamba_ssm:
+                kernels.append("mamba")
+            kernel_str = ", ".join(kernels) if kernels else "-"
+            stack = f"CUDA {p.cuda} / PyTorch {p.pytorch} / Python {p.python}"
+            default = " (default)" if p.name == DEFAULT_PROFILE else ""
+            print(f"{p.name}{default}")
+            print(f"  Stack: {stack}")
+            print(f"  Kernels: {kernel_str}")
+        print("-" * 60)
+        print("Usage: dod up -p <profile-name>")
+        return
+
     table = Table(title="GPU Profiles", show_header=True)
     table.add_column("Profile", style="cyan")
     table.add_column("Stack")
@@ -701,6 +729,20 @@ def doctor() -> None:
         checks.append(("WSL2", *results[2]))
 
     # Print
+    if _is_tui_mode():
+        # Plain text output for TUI
+        print("DoD System Check")
+        print("-" * 40)
+        for name, ok, msg in checks:
+            icon = "OK" if ok else "FAIL"
+            print(f"  [{icon}] {name}: {msg}")
+        print("-" * 40)
+        if all(ok for _, ok, _ in checks):
+            print("Ready! Run 'dod up' to start.")
+        else:
+            print("Some checks failed.")
+        return
+
     rprint(Panel.fit("[bold]DoD System Check[/bold]"))
     for name, ok, msg in checks:
         icon = "[green]✓[/green]" if ok else "[red]✗[/red]"
