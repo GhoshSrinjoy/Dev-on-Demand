@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "resolved": {
+    "base_image": "nvidia/cuda:12.4.1-devel-ubuntu22.04",
+    "python": "3.11",
+    "pytorch": {
+      "version": "2.5.1",
+      "cuda": "12.4",
+      "index_url": "https://download.pytorch.org/whl/cu124"
+    },
+    "kernels": [
+      "flash-attn==2.7.3",
+      "triton==3.1.0"
+    ],
+    "system": {
+      "apt_packages": [],
+      "env": {}
+    }
+  },
+  "build_strategy": "local",
+  "prebuilt_image": null
+}
