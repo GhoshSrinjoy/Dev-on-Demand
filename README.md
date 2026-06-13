@@ -2,6 +2,8 @@
 
 Zero-config GPU dev environments. One command to generate a devcontainer, start it, and work inside it.
 
+![Dev on Demand dashboard](assets/dod-terminal.svg)
+
 ## What it does
 - Auto-detects project type and generates `.devcontainer` if missing.
 - Starts/stops a GPU-ready container with a simple CLI.
