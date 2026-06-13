@@ -7,6 +7,7 @@ Zero-config GPU dev environments. Just run:
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeEl
 from rich.table import Table
 
 from dod import __version__
-from dod.profiles import DEFAULT_PROFILE, get_profile, list_profiles
+from dod.profiles import DEFAULT_PROFILE, DEFAULT_REGISTRY, get_profile, list_profiles
 from dod.project import detect_project
 from dod.renderer import render
 from dod.resolver import resolve
@@ -83,6 +84,11 @@ def _run_subprocess(cmd: list[str], *, fail_msg: str, not_found_msg: str) -> Non
         raise typer.Exit(e.returncode)
 
 
+def _registry() -> str:
+    """Registry for prebuilt images; override with $DOD_REGISTRY."""
+    return os.environ.get("DOD_REGISTRY") or DEFAULT_REGISTRY
+
+
 def get_project_root() -> Path:
     return Path.cwd()
 
@@ -102,6 +108,7 @@ def ensure_devcontainer(
     profile: str | None = None,
     *,
     quiet: bool = False,
+    prefer_prebuilt: bool = False,
 ) -> tuple[Path, str | None, str | None]:
     """Ensure .devcontainer exists, create if not."""
     compose_file = project_root / ".devcontainer" / "compose.yml"
@@ -140,7 +147,7 @@ def ensure_devcontainer(
         config_dict["project"]["post_create_command"] = install_cmd
 
     config = DodConfig.model_validate(config_dict)
-    resolved = resolve(config)
+    resolved = resolve(config, registry=_registry(), prefer_prebuilt=prefer_prebuilt)
     rendered = render(resolved)
     rendered.write(project_root)
 
@@ -166,6 +173,10 @@ def up(
         bool,
         typer.Option("--detach", "-d", help="Run in background, don't attach shell"),
     ] = False,
+    pull: Annotated[
+        bool,
+        typer.Option("--pull", help="Use a prebuilt image from the registry instead of building"),
+    ] = False,
 ) -> None:
     """Start GPU environment and drop into shell.
 
@@ -174,6 +185,7 @@ def up(
         dod up -p cuda121-torch24 # Use specific profile
         dod up -d                 # Start in background
         dod up -b                 # Force rebuild
+        dod up --pull             # Pull a prebuilt image (set $DOD_REGISTRY to override)
     """
     project_root = get_project_root()
 
@@ -182,7 +194,9 @@ def up(
 
     def _prepare() -> None:
         nonlocal compose_file, profile_used
-        compose_file, profile_used, _ = ensure_devcontainer(project_root, profile, quiet=True)
+        compose_file, profile_used, _ = ensure_devcontainer(
+            project_root, profile, quiet=True, prefer_prebuilt=pull
+        )
 
     def _start() -> None:
         if compose_file is None:
@@ -295,30 +309,82 @@ def run(
         raise typer.Exit(e.returncode)
 
 
+def _read_workspace_folder(project_root: Path) -> str:
+    """Read workspaceFolder from devcontainer.json (defaults to /workspace)."""
+    dc = project_root / ".devcontainer" / "devcontainer.json"
+    try:
+        data = json.loads(dc.read_text())
+    except (OSError, json.JSONDecodeError):
+        return "/workspace"
+    folder = data.get("workspaceFolder")
+    return folder if isinstance(folder, str) and folder else "/workspace"
+
+
+def dev_container_uri(project_root: Path, workspace_folder: str) -> str:
+    """Build the VS Code dev-container folder URI.
+
+    Format: vscode-remote://dev-container+<hex>/<workspace_folder>
+    where <hex> is the hex-encoded absolute host path to the folder containing
+    .devcontainer, and the path component is the workspace folder *inside* the
+    container. This is what the Dev Containers extension uses to open a folder
+    already attached, instead of opening it locally and prompting to reopen.
+    """
+    host_path = str(project_root.resolve())
+    hex_path = host_path.encode("utf-8").hex()
+    return f"vscode-remote://dev-container+{hex_path}{workspace_folder}"
+
+
 @app.command(name="open")
-def open_vscode() -> None:
-    """Open VS Code attached to the container."""
+def open_vscode(
+    no_attach: Annotated[
+        bool,
+        typer.Option(
+            "--no-attach",
+            help="Open the folder locally and click 'Reopen in Container' yourself",
+        ),
+    ] = False,
+) -> None:
+    """Open VS Code attached to the dev container.
+
+    By default this opens VS Code already attached to the container using a
+    dev-container remote URI. Use --no-attach if the Dev Containers extension
+    isn't installed or its build differs from dod's compose setup.
+    """
     project_root = get_project_root()
 
     code_cmd = shutil.which("code")
     if not code_cmd:
         rprint("[red]VS Code 'code' command not found in PATH.[/red]")
+        rprint(
+            "[dim]Enable it from VS Code: Command Palette -> "
+            "'Shell Command: Install code command in PATH'.[/dim]"
+        )
         raise typer.Exit(1)
 
-    _run_steps(
-        [
-            ("Preparing devcontainer", lambda: ensure_devcontainer(project_root, quiet=True)),
-            (
-                "Launching VS Code",
-                lambda: _run_subprocess(
-                    [code_cmd, str(project_root)],
-                    fail_msg="Failed to open VS Code",
-                    not_found_msg="VS Code 'code' command not found in PATH.",
-                ),
-            ),
-        ]
+    ensure_devcontainer(project_root, quiet=True)
+
+    if no_attach:
+        _run_subprocess(
+            [code_cmd, str(project_root)],
+            fail_msg="Failed to open VS Code",
+            not_found_msg="VS Code 'code' command not found in PATH.",
+        )
+        rprint("[dim]Click 'Reopen in Container' when prompted.[/dim]")
+        return
+
+    workspace_folder = _read_workspace_folder(project_root)
+    uri = dev_container_uri(project_root, workspace_folder)
+    _run_subprocess(
+        [code_cmd, "--folder-uri", uri],
+        fail_msg="Failed to open VS Code",
+        not_found_msg="VS Code 'code' command not found in PATH.",
     )
-    rprint("[dim]Click 'Reopen in Container' when prompted[/dim]")
+    rprint("[green]Opening VS Code attached to the container...[/green]")
+    rprint(
+        "[dim]First launch builds/starts the container. If VS Code opens "
+        "unattached, install the 'Dev Containers' extension or run "
+        "[cyan]dod open --no-attach[/cyan].[/dim]"
+    )
 
 
 @app.command()
@@ -374,7 +440,7 @@ def new(
         }
 
         config = DodConfig.model_validate(config_dict)
-        resolved = resolve(config)
+        resolved = resolve(config, registry=_registry())
         rendered = render(resolved)
         rendered.write(project_root)
 
@@ -552,6 +618,10 @@ def init(
         bool,
         typer.Option("--force", "-f", help="Overwrite existing files"),
     ] = False,
+    interactive: Annotated[
+        bool,
+        typer.Option("--interactive", "-i", help="Pick profile and kernels interactively"),
+    ] = False,
 ) -> None:
     """Generate dod.yml config file (optional - dod up works without it)."""
     project_root = get_project_root()
@@ -561,6 +631,16 @@ def init(
         rprint(f"[yellow]Config already exists:[/yellow] {config_path}")
         rprint("Use --force to overwrite.")
         raise typer.Exit(1)
+
+    if interactive:
+        from dod.interactive import config_to_yaml, select_config
+
+        config = select_config(console)
+        config_path.write_text(config_to_yaml(config))
+        rprint(f"[green]Created:[/green] {config_path}")
+        rprint(f"[dim]Profile: {config.profile}[/dim]")
+        rprint("[dim]Run 'dod up' to start the environment.[/dim]")
+        return
 
     # Generate config
     config_content = f"""\

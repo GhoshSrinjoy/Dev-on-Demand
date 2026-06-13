@@ -15,6 +15,19 @@ from textwrap import dedent
 
 from dod.schema import ResolvedConfig
 
+# Kernels that compile C++/CUDA extensions against the already-installed torch.
+# They must be installed with --no-build-isolation so the build can import torch.
+NO_BUILD_ISOLATION_KERNELS = frozenset({"flash-attn", "mamba-ssm", "causal-conv1d"})
+
+# Install-order weights. Lower installs first. causal-conv1d must precede mamba-ssm
+# because mamba-ssm's build imports it; everything else keeps its given order.
+_KERNEL_INSTALL_ORDER = {"causal-conv1d": 1, "mamba-ssm": 2}
+
+
+def _kernel_name(spec: str) -> str:
+    """Extract the package name from a pip spec like 'flash-attn==2.7.3'."""
+    return spec.split("==")[0].strip()
+
 
 def render_dockerfile(config: ResolvedConfig) -> str:
     """Generate a Dockerfile for local builds."""
@@ -28,14 +41,25 @@ def render_dockerfile(config: ResolvedConfig) -> str:
         env_lines.append(f"ENV {key}=\"{value}\"")
     env_block = "\n".join(env_lines) if env_lines else ""
 
-    # Build kernel install commands (one at a time for better error handling)
+    # Build kernel install commands (one RUN each for better caching + error isolation).
+    # Order matters: causal-conv1d before mamba-ssm. Source-compiled kernels use
+    # --no-build-isolation so they build against the torch installed above.
     kernel_install = ""
     if config.kernels:
+        ordered = sorted(
+            config.kernels,
+            key=lambda spec: _KERNEL_INSTALL_ORDER.get(_kernel_name(spec), 0),
+        )
         kernel_lines = []
-        for kernel in config.kernels:
-            # Flash-attn needs special flags
-            if "flash-attn" in kernel:
-                kernel_lines.append(f'RUN uv pip install {kernel} --no-build-isolation || echo "flash-attn install failed, continuing..."')
+        for kernel in ordered:
+            name = _kernel_name(kernel)
+            if name in NO_BUILD_ISOLATION_KERNELS:
+                # These compile from source and can be slow/flaky; keep going so the
+                # image still builds, but name the kernel so the user knows what failed.
+                kernel_lines.append(
+                    f'RUN uv pip install {kernel} --no-build-isolation '
+                    f'|| echo "{name} install failed, continuing..."'
+                )
             else:
                 kernel_lines.append(f"RUN uv pip install {kernel}")
         kernel_install = "\n# Install GPU kernels\n" + "\n".join(kernel_lines)
@@ -52,6 +76,9 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
 ENV PIP_NO_CACHE_DIR=1
 ENV PATH="/root/.local/bin:$PATH"
+# Install into the system interpreter (no venv in the image), so every
+# 'uv pip install' below resolves a target instead of erroring out.
+ENV UV_SYSTEM_PYTHON=1
 {env_block}
 
 # Install system dependencies

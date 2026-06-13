@@ -23,6 +23,7 @@ DOD_YELLOW = "#ffd600"
 
 COMMANDS = [
     ("new <name>", "Create project"),
+    ("init -i", "Pick packages"),
     ("up", "Start container"),
     ("up -d", "Start detached"),
     ("down", "Stop container"),
@@ -152,6 +153,9 @@ def _is_interactive(args: list[str]) -> bool:
     if cmd == "up":
         return "-d" not in args and "--detach" not in args
     if cmd in ("shell", "run"):
+        return True
+    if cmd == "init" and ("-i" in args or "--interactive" in args):
+        # The picker reads stdin, so it must run attached to the terminal.
         return True
     return False
 

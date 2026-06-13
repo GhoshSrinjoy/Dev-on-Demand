@@ -24,6 +24,7 @@ hidden_imports = [
     'dod.renderer',
     'dod.project',
     'dod.tui',
+    'dod.interactive',
 ]
 
 # Collect all rich submodules and data files

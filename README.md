@@ -13,12 +13,14 @@ Zero-config GPU dev environments. One command to generate a devcontainer, start 
 | `dod new my-project` | Create new project + devcontainer |
 | `dod new my-project -t train` | Create training-focused project |
 | `dod new my-project -p cuda121-torch24` | Use specific GPU profile |
+| `dod init -i` | Pick profile + GPU kernels interactively |
 | `dod up` | Start container + drop into shell |
 | `dod up -d` | Start in background |
+| `dod up --pull` | Use a prebuilt image instead of building |
 | `dod down` | Stop container |
 | `dod shell` | Open another shell |
 | `dod run python train.py` | Run command in container |
-| `dod open` | Open VS Code |
+| `dod open` | Open VS Code attached to the container |
 | `dod list` | List GPU profiles |
 | `dod doctor` | Check system requirements |
 
@@ -90,6 +92,39 @@ print(f'CUDA: {torch.cuda.is_available()}')
 print(f'GPU: {torch.cuda.get_device_name(0)}')
 print(f'Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB')
 "
+```
+
+## Interactive setup
+
+Not sure which profile or kernels you need? Let the picker walk you through it:
+
+```bash
+dod init -i
+```
+
+It shows the available GPU profiles, lets you pick one, and (optionally) toggle
+individual kernels (flash-attn, triton, xformers, mamba-ssm, causal-conv1d) with
+versions. Your choices are validated against the profile's CUDA version and
+written to `dod.yml`. Then run `dod up`.
+
+## Prebuilt images
+
+By default `dod up` builds the image locally. Once profile images have been
+published to a registry, skip the build and pull instead:
+
+```bash
+dod up --pull                       # pull from the default registry
+DOD_REGISTRY=ghcr.io/you/dod dod up --pull   # or your own registry
+```
+
+`--pull` is ignored when you've customized kernels (a prebuilt image bakes the
+profile's exact kernel set, so a custom set falls back to a local build).
+
+Publishing is automated by [.github/workflows/publish-images.yml](.github/workflows/publish-images.yml),
+which builds one image per profile and pushes it to GHCR. To build/push locally:
+
+```bash
+python scripts/publish_image.py --profile all --push
 ```
 
 ## Notes
