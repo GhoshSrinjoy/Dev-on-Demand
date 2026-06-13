@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import random
 import shlex
 import subprocess
 import sys
@@ -14,87 +13,89 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-# --- Configuration: The Gemini Color Palette ---
-GEMINI_BLUE = "#2d7ff9"
-GEMINI_PURPLE = "#9c27b0"
-GEMINI_CYAN = "#00d2ff"
-GEMINI_WHITE = "#ffffff"
+# --- Configuration: DoD Color Palette ---
+DOD_BLUE = "#2d7ff9"
+DOD_PURPLE = "#9c27b0"
+DOD_CYAN = "#00d2ff"
+DOD_WHITE = "#ffffff"
+DOD_GREEN = "#00c853"
+DOD_YELLOW = "#ffd600"
 
 COMMANDS = [
-    ("new <name>", "Create new GPU project"),
-    ("up [-d]", "Start container"),
+    ("new <name>", "Create project"),
+    ("init -i", "Pick packages"),
+    ("up", "Start container"),
+    ("up -d", "Start detached"),
     ("down", "Stop container"),
-    ("list", "Show GPU profiles"),
+    ("shell", "Open shell"),
+    ("run <cmd>", "Run command"),
+    ("list", "GPU profiles"),
     ("doctor", "Check system"),
-    ("--help", "Show all commands"),
+    ("help", "All commands"),
 ]
 
 console = Console()
 
 
 def make_layout() -> Layout:
-    """Define the grid layout with FIXED sizes to prevent stretching."""
+    """Define the grid layout."""
     layout = Layout(name="root")
 
-    # We use 'size' instead of 'ratio'.
-    # This forces the layout to be exactly this tall, bringing the footer up.
     layout.split(
-        Layout(name="header", size=4),       # Top Title
-        Layout(name="body", size=15),        # Main content
-        Layout(name="spacer", size=2),       # The padding row
-        Layout(name="footer", size=3),       # Input/footer area
+        Layout(name="header", size=4),
+        Layout(name="body"),
+        Layout(name="footer", size=3),
     )
 
-    # Split the body row into sidebar and main stream
+    # Split the body row into sidebar and main output
     layout["body"].split_row(
-        Layout(name="side", ratio=1),
-        Layout(name="stream", ratio=2),
+        Layout(name="side", size=40),
+        Layout(name="stream"),
     )
 
-    # Split sidebar into stats and commands
+    # Split sidebar into project info and commands
     layout["side"].split(
-        Layout(name="stats", size=7),
-        Layout(name="commands", size=8),
+        Layout(name="stats", size=6),
+        Layout(name="commands"),
     )
 
     return layout
 
 
 def get_header() -> Panel:
-    """Creates the gradient title."""
+    """Creates the title header."""
     grid = Table.grid(expand=True)
     grid.add_column(justify="center", ratio=1)
 
-    title = Text(" ✧ GEMINI TUI SYSTEMS ✧ ", style=f"bold {GEMINI_WHITE}")
-    subtitle = Text("AI ARCHITECTURE • NEURAL LINK ESTABLISHED", style=f"{GEMINI_CYAN}")
+    title = Text(" Dev on Demand (dod) ", style=f"bold {DOD_WHITE}")
+    subtitle = Text("GPU Dev Environments • One Command", style=f"{DOD_CYAN}")
 
     grid.add_row(title)
     grid.add_row(subtitle)
 
-    return Panel(grid, style=f"{GEMINI_PURPLE}")
+    return Panel(grid, style=f"{DOD_PURPLE}")
 
 
 def get_stats_panel() -> Panel:
-    """Generates the side panel with system stats."""
+    """Generates the side panel with project info."""
     table = Table(show_header=False, expand=True, box=None, padding=(0, 1))
-    table.add_column("Stat", style=GEMINI_BLUE)
-    table.add_column("Value", justify="right", style=GEMINI_WHITE)
+    table.add_column("Label", style=DOD_BLUE)
+    table.add_column("Value", justify="right", style=DOD_WHITE)
 
-    # Fake stats
-    cpu_usage = random.randint(12, 45)
-    mem_usage = random.randint(40, 60)
-    neural_load = random.randint(88, 99)
+    # Real project info
+    from pathlib import Path
+    cwd = Path.cwd()
+    has_devcontainer = (cwd / ".devcontainer").exists()
+    has_config = (cwd / "dod.yml").exists()
 
-    table.add_row("CPU CORE", f"{cpu_usage}%")
-    table.add_row("MEMORY", f"{mem_usage}%")
-    table.add_row("NEURAL NET", f"{neural_load}%")
-    table.add_row("LATENCY", f"{random.randint(10, 40)}ms")
-    table.add_row("CONTEXT", "1M TOKENS")
+    table.add_row("Directory", cwd.name)
+    table.add_row("Devcontainer", "Yes" if has_devcontainer else "No")
+    table.add_row("Config", "Yes" if has_config else "No")
 
     return Panel(
         table,
-        title="[bold white]SYSTEM DIAGNOSTICS[/]",
-        border_style=GEMINI_BLUE,
+        title="[bold white]PROJECT[/]",
+        border_style=DOD_BLUE,
         padding=(0, 1),
     )
 
@@ -102,8 +103,8 @@ def get_stats_panel() -> Panel:
 def get_commands_panel() -> Panel:
     """Command cheat-sheet."""
     table = Table(show_header=False, expand=True, box=None, padding=(0, 1))
-    table.add_column("Cmd", style=GEMINI_CYAN, no_wrap=True)
-    table.add_column("Desc", style=GEMINI_WHITE)
+    table.add_column("Cmd", style=DOD_CYAN, no_wrap=True)
+    table.add_column("Desc", style=DOD_WHITE)
 
     for cmd, desc in COMMANDS:
         table.add_row(cmd, desc)
@@ -111,51 +112,32 @@ def get_commands_panel() -> Panel:
     return Panel(
         table,
         title="[bold white]COMMANDS[/]",
-        border_style=GEMINI_BLUE,
+        border_style=DOD_BLUE,
         padding=(0, 1),
     )
 
 
-def _make_stream_markup() -> str:
-    lines = []
-    chars = "010101XYGEMINIµ∆Ω"
-    colors = [GEMINI_BLUE, GEMINI_PURPLE, GEMINI_CYAN]
-
-    for _ in range(10):
-        line_str = ""
-        for _ in range(40):
-            char = random.choice(chars)
-            color = random.choice(colors)
-            if random.random() > 0.8:
-                line_str += f"[{GEMINI_WHITE}]{char}[/]"
-            else:
-                line_str += f"[{color}]{char}[/]"
-        lines.append(line_str)
-
-    return "\n".join(lines)
-
-
 def get_stream_panel(log_lines: deque[str]) -> Panel:
-    """Shows command output, or a data stream when idle."""
+    """Shows command output."""
     if log_lines:
-        visible = list(log_lines)[-10:]
-        text_block = Text("\n".join(visible), style=GEMINI_WHITE)
+        visible = list(log_lines)[-20:]
+        text_block = Text("\n".join(visible), style=DOD_WHITE)
     else:
-        text_block = Text.from_markup(_make_stream_markup())
+        text_block = Text("Ready. Type a command to get started.\n\nTry: list, doctor, help", style=f"dim {DOD_CYAN}")
 
     return Panel(
         text_block,
-        title="[bold white]DATA STREAM[/]",
-        border_style=GEMINI_CYAN,
-        padding=(1, 2),
+        title="[bold white]OUTPUT[/]",
+        border_style=DOD_CYAN,
+        padding=(0, 1),
     )
 
 
 def get_footer(status: str) -> Panel:
     """The input prompt area."""
-    text = Text(f" > {status}", style=f"dim {GEMINI_WHITE}")
-    text.append("  (type 'exit' to quit)", style=f"{GEMINI_CYAN}")
-    return Panel(text, border_style=GEMINI_PURPLE)
+    text = Text(f"> {status}", style=f"{DOD_WHITE}")
+    text.append("  |  'exit' to quit", style=f"dim {DOD_CYAN}")
+    return Panel(text, border_style=DOD_PURPLE)
 
 
 def _build_cli_command(args: list[str]) -> list[str]:
@@ -171,6 +153,9 @@ def _is_interactive(args: list[str]) -> bool:
     if cmd == "up":
         return "-d" not in args and "--detach" not in args
     if cmd in ("shell", "run"):
+        return True
+    if cmd == "init" and ("-i" in args or "--interactive" in args):
+        # The picker reads stdin, so it must run attached to the terminal.
         return True
     return False
 

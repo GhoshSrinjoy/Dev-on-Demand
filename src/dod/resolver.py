@@ -17,8 +17,8 @@ from typing import Literal
 
 from packaging.version import Version
 
-from dod.profiles import PROFILES, get_profile
-from dod.schema import CudaVersion, DodConfig, ResolvedConfig
+from dod.profiles import DEFAULT_REGISTRY, PROFILES, get_profile
+from dod.schema import CudaVersion, DodConfig, KernelsConfig, ResolvedConfig
 
 
 @dataclass
@@ -83,12 +83,60 @@ def _version_major_minor(v: str) -> str:
     return f"{parts[0]}.{parts[1]}" if len(parts) >= 2 else v
 
 
+def _validate_kernels(kernels: KernelsConfig, cuda_ver: str) -> list[CompatibilityError]:
+    """Validate GPU kernel choices against a CUDA version (major.minor string)."""
+    errors: list[CompatibilityError] = []
+
+    # Flash-Attention requires a minimum CUDA version
+    if kernels.flash_attn:
+        fa_ver = _version_major_minor(kernels.flash_attn)
+        if fa_ver in FA_MIN_CUDA and Version(cuda_ver) < Version(FA_MIN_CUDA[fa_ver]):
+            errors.append(
+                CompatibilityError(
+                    component="flash_attn",
+                    message=f"flash-attn {fa_ver}.x requires CUDA >= {FA_MIN_CUDA[fa_ver]}, "
+                    f"but you have {cuda_ver}",
+                    severity="error",
+                )
+            )
+
+    # Triton works with a known set of CUDA versions
+    if kernels.triton:
+        tri_ver = _version_major_minor(kernels.triton)
+        if tri_ver in TRITON_CUDA_COMPAT and cuda_ver not in TRITON_CUDA_COMPAT[tri_ver]:
+            compatible = ", ".join(TRITON_CUDA_COMPAT[tri_ver])
+            errors.append(
+                CompatibilityError(
+                    component="triton",
+                    message=f"Triton {tri_ver}.x works best with CUDA {compatible}, you have {cuda_ver}",
+                    severity="warning",
+                )
+            )
+
+    # Mamba requires causal_conv1d
+    if kernels.mamba_ssm and not kernels.causal_conv1d:
+        errors.append(
+            CompatibilityError(
+                component="mamba_ssm",
+                message="mamba-ssm requires causal-conv1d. Add 'causal_conv1d' to your config.",
+                severity="error",
+            )
+        )
+
+    return errors
+
+
 def validate_compatibility(config: DodConfig) -> list[CompatibilityError]:
     """Validate version compatibility and return any issues."""
     errors: list[CompatibilityError] = []
 
     if config.profile:
-        # Profiles are pre-validated
+        # Curated profiles are pre-validated, but a user may layer kernel
+        # overrides on top of one (e.g. via the interactive picker) - check those
+        # against the profile's CUDA version.
+        if config.kernels.get_install_list():
+            profile = get_profile(config.profile)
+            errors += _validate_kernels(config.kernels, _version_major_minor(profile.cuda))
         return errors
 
     if not config.pytorch or not config.base:
@@ -127,53 +175,23 @@ def validate_compatibility(config: DodConfig) -> list[CompatibilityError]:
             )
         )
 
-    # Check Flash-Attention compatibility
-    if config.kernels.flash_attn:
-        fa_ver = _version_major_minor(config.kernels.flash_attn)
-        if fa_ver in FA_MIN_CUDA:
-            min_cuda = FA_MIN_CUDA[fa_ver]
-            if Version(cuda_ver) < Version(min_cuda):
-                errors.append(
-                    CompatibilityError(
-                        component="flash_attn",
-                        message=f"flash-attn {fa_ver}.x requires CUDA >= {min_cuda}, but you have {cuda_ver}",
-                        severity="error",
-                    )
-                )
-
-    # Check Triton compatibility
-    if config.kernels.triton:
-        tri_ver = _version_major_minor(config.kernels.triton)
-        if tri_ver in TRITON_CUDA_COMPAT:
-            if cuda_ver not in TRITON_CUDA_COMPAT[tri_ver]:
-                compatible = ", ".join(TRITON_CUDA_COMPAT[tri_ver])
-                errors.append(
-                    CompatibilityError(
-                        component="triton",
-                        message=f"Triton {tri_ver}.x works best with CUDA {compatible}, you have {cuda_ver}",
-                        severity="warning",
-                    )
-                )
-
-    # Mamba requires causal_conv1d
-    if config.kernels.mamba_ssm and not config.kernels.causal_conv1d:
-        errors.append(
-            CompatibilityError(
-                component="mamba_ssm",
-                message="mamba-ssm requires causal-conv1d. Add 'causal_conv1d' to your config.",
-                severity="error",
-            )
-        )
-
+    errors += _validate_kernels(config.kernels, cuda_ver)
     return errors
 
 
-def resolve(config: DodConfig, registry: str = "ghcr.io/your-org/dod") -> ResolvedConfig:
+def resolve(
+    config: DodConfig,
+    registry: str = DEFAULT_REGISTRY,
+    *,
+    prefer_prebuilt: bool = False,
+) -> ResolvedConfig:
     """Resolve a user config into a fully pinned configuration.
 
     Args:
         config: User configuration from dod.yml
         registry: Docker registry for prebuilt images
+        prefer_prebuilt: Opt in to pulling a prebuilt image for the profile
+            (e.g. `dod up --pull`) even if the profile isn't marked as published.
 
     Returns:
         ResolvedConfig with all values pinned
@@ -182,22 +200,29 @@ def resolve(config: DodConfig, registry: str = "ghcr.io/your-org/dod") -> Resolv
         # Use profile values
         profile = get_profile(config.profile)
 
-        # Build kernel list
-        kernels = []
-        if profile.flash_attn:
-            kernels.append(f"flash-attn=={profile.flash_attn}")
-        if profile.triton:
-            kernels.append(f"triton=={profile.triton}")
-        if profile.xformers:
-            kernels.append(f"xformers=={profile.xformers}")
-        if profile.mamba_ssm:
-            kernels.append(f"mamba-ssm=={profile.mamba_ssm}")
-        if profile.causal_conv1d:
-            kernels.append(f"causal-conv1d=={profile.causal_conv1d}")
+        # A user-supplied kernels block (e.g. from the interactive picker)
+        # replaces the profile's kernel set; otherwise use the profile defaults.
+        override = config.kernels.get_install_list()
+        if override:
+            kernels = override
+        else:
+            kernels = []
+            if profile.flash_attn:
+                kernels.append(f"flash-attn=={profile.flash_attn}")
+            if profile.triton:
+                kernels.append(f"triton=={profile.triton}")
+            if profile.xformers:
+                kernels.append(f"xformers=={profile.xformers}")
+            if profile.mamba_ssm:
+                kernels.append(f"mamba-ssm=={profile.mamba_ssm}")
+            if profile.causal_conv1d:
+                kernels.append(f"causal-conv1d=={profile.causal_conv1d}")
 
-        # Determine build strategy
-        build_strategy: Literal["prebuilt", "local"] = "prebuilt" if profile.has_prebuilt else "local"
-        prebuilt_image = profile.get_prebuilt_tag(registry) if profile.has_prebuilt else None
+        # Determine build strategy. A prebuilt image bakes the profile's exact
+        # kernels, so a custom kernel override forces a local build.
+        use_prebuilt = (profile.has_prebuilt or prefer_prebuilt) and not override
+        build_strategy: Literal["prebuilt", "local"] = "prebuilt" if use_prebuilt else "local"
+        prebuilt_image = profile.get_prebuilt_tag(registry) if use_prebuilt else None
 
         # Get PyTorch index URL
         cuda_tag = profile.pytorch_cuda.replace(".", "")

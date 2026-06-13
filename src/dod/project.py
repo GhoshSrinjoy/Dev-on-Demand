@@ -42,13 +42,13 @@ class DetectedProject:
             case ProjectType.UV:
                 return "uv sync --frozen"
             case ProjectType.POETRY:
-                return "poetry install --no-interaction"
+                return "uv sync"
             case ProjectType.PIP:
-                return "pip install -r requirements.txt"
+                return "uv pip install -r requirements.txt"
             case ProjectType.PYPROJECT:
-                return "pip install -e ."
+                return "uv pip install -e ."
             case ProjectType.SETUP_PY:
-                return "pip install -e ."
+                return "uv pip install -e ."
             case ProjectType.UNKNOWN:
                 return ""
 

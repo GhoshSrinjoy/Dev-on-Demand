@@ -9,6 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+# Where prebuilt profile images live. Override per-invocation with $DOD_REGISTRY.
+# Must be lowercase (Docker reference requirement); matches the GHCR owner.
+DEFAULT_REGISTRY = "ghcr.io/ghoshsrinjoy/dod"
+
 
 @dataclass
 class Profile:
@@ -31,7 +35,7 @@ class Profile:
     # Set to False until we publish images to a registry
     has_prebuilt: bool = False
 
-    def get_prebuilt_tag(self, registry: str = "ghcr.io/your-org/dod") -> str:
+    def get_prebuilt_tag(self, registry: str = DEFAULT_REGISTRY) -> str:
         """Generate the prebuilt image tag for this profile."""
         parts = [
             f"cuda{self.cuda.replace('.', '')}",

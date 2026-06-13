@@ -1,6 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller spec file for dod
 
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
 block_cipher = None
 
 # Hidden imports that PyInstaller might miss
@@ -8,13 +10,6 @@ hidden_imports = [
     'typer',
     'typer.core',
     'typer.main',
-    'rich',
-    'rich.console',
-    'rich.table',
-    'rich.panel',
-    'rich.layout',
-    'rich.live',
-    'rich.text',
     'pydantic',
     'pydantic.fields',
     'pydantic_core',
@@ -29,13 +24,20 @@ hidden_imports = [
     'dod.renderer',
     'dod.project',
     'dod.tui',
+    'dod.interactive',
 ]
+
+# Collect all rich submodules and data files
+hidden_imports += collect_submodules('rich')
+
+# Collect data files for rich (unicode data, etc)
+datas = collect_data_files('rich')
 
 a = Analysis(
     ['src/dod/launcher.py'],  # Use launcher as entry point
     pathex=['src'],
     binaries=[],
-    datas=[],
+    datas=datas,
     hiddenimports=hidden_imports,
     hookspath=[],
     hooksconfig={},

@@ -13,12 +13,14 @@ Zero-config GPU dev environments. One command to generate a devcontainer, start 
 | `dod new my-project` | Create new project + devcontainer |
 | `dod new my-project -t train` | Create training-focused project |
 | `dod new my-project -p cuda121-torch24` | Use specific GPU profile |
+| `dod init -i` | Pick profile + GPU kernels interactively |
 | `dod up` | Start container + drop into shell |
 | `dod up -d` | Start in background |
+| `dod up --pull` | Use a prebuilt image instead of building |
 | `dod down` | Stop container |
 | `dod shell` | Open another shell |
 | `dod run python train.py` | Run command in container |
-| `dod open` | Open VS Code |
+| `dod open` | Open VS Code attached to the container |
 | `dod list` | List GPU profiles |
 | `dod doctor` | Check system requirements |
 
@@ -41,11 +43,90 @@ dod up
 | `minimal` | Basic torch project |
 | `train` | torch + transformers + datasets + wandb + config structure |
 
+## Installing GPU Kernels (inside container)
+
+Use `uv` with `--system` flag to install packages:
+
+**Flash Attention:**
+
+```bash
+# Install
+uv pip install flash-attn --no-build-isolation --system
+
+# Test
+python -c "
+import torch
+from flash_attn import flash_attn_func
+q = torch.randn(1, 8, 128, 64, device='cuda', dtype=torch.float16)
+k = torch.randn(1, 8, 128, 64, device='cuda', dtype=torch.float16)
+v = torch.randn(1, 8, 128, 64, device='cuda', dtype=torch.float16)
+out = flash_attn_func(q, k, v)
+print(f'Flash Attention works! Output: {out.shape}')
+"
+```
+
+**Mamba:**
+
+```bash
+# Install (builds from source to match your PyTorch version)
+uv pip install causal-conv1d --no-binary causal-conv1d --system
+uv pip install mamba-ssm --no-binary mamba-ssm --no-build-isolation --system
+
+# Test
+python -c "
+import torch
+from mamba_ssm import Mamba
+model = Mamba(d_model=256, d_state=16, d_conv=4, expand=2).cuda()
+x = torch.randn(1, 64, 256, device='cuda')
+out = model(x)
+print(f'Mamba works! Output: {out.shape}')
+"
+```
+
+**Quick GPU check:**
+
+```bash
+python -c "
+import torch
+print(f'CUDA: {torch.cuda.is_available()}')
+print(f'GPU: {torch.cuda.get_device_name(0)}')
+print(f'Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB')
+"
+```
+
+## Interactive setup
+
+Not sure which profile or kernels you need? Let the picker walk you through it:
+
+```bash
+dod init -i
+```
+
+It shows the available GPU profiles, lets you pick one, and (optionally) toggle
+individual kernels (flash-attn, triton, xformers, mamba-ssm, causal-conv1d) with
+versions. Your choices are validated against the profile's CUDA version and
+written to `dod.yml`. Then run `dod up`.
+
+## Prebuilt images
+
+By default `dod up` builds the image locally. Once profile images have been
+published to a registry, skip the build and pull instead:
+
+```bash
+dod up --pull                       # pull from the default registry
+DOD_REGISTRY=ghcr.io/you/dod dod up --pull   # or your own registry
+```
+
+`--pull` is ignored when you've customized kernels (a prebuilt image bakes the
+profile's exact kernel set, so a custom set falls back to a local build).
+
+Publishing is automated by [.github/workflows/publish-images.yml](.github/workflows/publish-images.yml),
+which builds one image per profile and pushes it to GHCR. To build/push locally:
+
+```bash
+python scripts/publish_image.py --profile all --push
+```
+
 ## Notes
 - If `.devcontainer` already exists, it is reused.
-- Inside the container, use `uv` for install/sync/update/remove (fast and stable).
-
-## Known Issues
-- BUG1: `dist/dod.exe` currently uses a hardcoded TUI and does not render the full CLI output/tables. The exe UI needs to be wired to the CLI rendering pipeline (tui.py style integrated with cli.py output).
-- BUG2: Container operations (download/update/install/remove) still use pip/poetry in places. Requirement: use `uv` for all package operations inside containers.
-
+- Inside the container, use `uv` with `--system` for install/sync/update/remove (fast and stable).

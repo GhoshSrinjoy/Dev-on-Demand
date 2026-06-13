@@ -1,0 +1,41 @@
+name: Publish profile images
+
+# Builds a prebuilt image per GPU profile and pushes it to GHCR, so users can
+# run `dod up --pull` instead of building locally. Triggered manually or on tags.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - cuda124-torch25
+          - cuda124-torch25-mamba
+          - cuda121-torch24
+          - cuda118-torch24
+          - cuda124-minimal
+          - cuda118-minimal
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dod (renderer + profiles)
+        run: pip install -e .
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push ${{ matrix.profile }}
+        run: python scripts/publish_image.py --profile "${{ matrix.profile }}" --push
