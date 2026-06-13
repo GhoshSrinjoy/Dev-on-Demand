@@ -7,6 +7,41 @@ Zero-config GPU dev environments. One command to generate a devcontainer, start 
 - Starts/stops a GPU-ready container with a simple CLI.
 - Works as a Python CLI and a packaged Windows exe.
 
+## Requirements
+
+- **Docker Desktop**, running (use the WSL2 backend on Windows).
+- **NVIDIA GPU** with a recent driver, plus the NVIDIA Container Toolkit so Docker can pass the GPU into containers.
+- **WSL2** on Windows.
+- **VS Code** with the **Dev Containers** extension (needed for `dod open`).
+- To install from source: **Python 3.10+** and [uv](https://docs.astral.sh/uv/).
+
+After installing, run `dod doctor` to check Docker, the GPU, and WSL2.
+
+## Install
+
+### Option A - Python (any OS)
+
+Installs the `dod` command onto your PATH:
+
+```bash
+git clone https://github.com/GhoshSrinjoy/Dev-on-Demand.git
+cd Dev-on-Demand
+uv tool install .        # or: pipx install .   or: pip install .
+dod --help
+```
+
+### Option B - Standalone Windows exe
+
+Builds a single `dod.exe` that needs no Python at runtime:
+
+```bat
+git clone https://github.com/GhoshSrinjoy/Dev-on-Demand.git
+cd Dev-on-Demand
+build.bat
+```
+The executable is written to `dist\dod.exe`. Copy it to a folder on your PATH, then
+run `dod` from any terminal. Double-clicking `dod.exe` opens the interactive dashboard.
+
 ## Commands
 | Command | Description |
 | --- | --- |
