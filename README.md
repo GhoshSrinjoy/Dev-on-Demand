@@ -167,3 +167,5 @@ python scripts/publish_image.py --profile all --push
 ## Notes
 - If `.devcontainer` already exists, it is reused.
 - Inside the container, use `uv` with `--system` for install/sync/update/remove (fast and stable).
+
+[See how Dev on Demand works, step by step](https://ghoshsrinjoy.github.io/projects/dev-on-demand/). More of my work: [projects](https://ghoshsrinjoy.github.io/projects/) and [machine learning playgrounds](https://ghoshsrinjoy.github.io/spaces/) that run in your browser.
